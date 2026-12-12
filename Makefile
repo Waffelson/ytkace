@@ -113,6 +113,10 @@ YTKACE_FILES = \
 	Tweak/Features/Interface/NavigationVisibility.mm \
 	Tweak/Features/Interface/OpenLink.mm \
 	Tweak/Features/Playback/YouTubeVolume.mm \
+	Tweak/Features/Translation/VOTAuth.mm \
+	Tweak/Features/Translation/VOTCache.mm \
+	Tweak/Features/Translation/VOTClient.mm \
+	Tweak/Features/Translation/VOTTranslation.mm \
 	Tweak/Settings/SettingsEntry.mm \
 	Tweak/Settings/NativeSettingsEntry.mm \
 	Tweak/Settings/YTKACERootOptionsController.mm \
@@ -132,7 +136,7 @@ YTKACE_CFLAGS += -Wno-module-import-in-extern-c
 YTKACE_CFLAGS += -I$(THEOS_PROJECT_DIR)/Vendor/FFmpeg/include
 YTKACE_CFLAGS += -I$(THEOS_PROJECT_DIR)/Vendor/DuoKit
 YTKACE_CCFLAGS = -std=c++17
-YTKACE_FRAMEWORKS = Foundation UIKit CoreText JavaScriptCore AVFoundation AVKit AudioToolbox Photos QuartzCore MediaPlayer Security SystemConfiguration UniformTypeIdentifiers VideoToolbox CoreMedia
+YTKACE_FRAMEWORKS = Foundation UIKit CoreText JavaScriptCore AVFoundation AVKit AudioToolbox Photos QuartzCore MediaPlayer Security SystemConfiguration UniformTypeIdentifiers VideoToolbox CoreMedia WebKit
 YTKACE_LIBRARIES = z icucore
 YTKACE_LDFLAGS = -Wl,-install_name,@rpath/YTKACE.dylib
 YTKACE_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavformat.a

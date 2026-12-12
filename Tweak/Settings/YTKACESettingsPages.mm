@@ -18,6 +18,8 @@
 #import "../Features/Downloads/YTKACEMediaImporter.h"
 #import "../Features/SponsorBlock/SponsorPreferences.h"
 #import "../Features/SponsorBlock/DeArrow.h"
+#import "../Features/Translation/VOTAuth.h"
+#import "../Features/Translation/VOTCache.h"
 
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -199,6 +201,15 @@ static NSDictionary *YTKACESlider(NSString *title,
     };
 }
 
+// A slider's saved value. Zero counts as saved when the slider can reach zero,
+// so a slider set to 0 stays at 0 instead of going back to its default.
+static double YTKACESliderStoredValue(NSDictionary *item) {
+    id object = YTKACEPreferenceObject(item[@"key"]);
+    double stored = [object doubleValue];
+    BOOL zeroIsValue = object != nil && [item[@"minimum"] doubleValue] <= 0.0;
+    return (stored > 0.0 || zeroIsValue) ? stored : [item[@"fallback"] doubleValue];
+}
+
 static const void *YTKACEStepTargetAssociation = &YTKACEStepTargetAssociation;
 
 static NSDictionary *YTKACEStackedSlider(NSString *title,
@@ -261,6 +272,12 @@ static NSString *YTKACESliderValueText(NSDictionary *item, double value) {
     NSString *unit = item[@"unit"];
     if ([unit isEqualToString:@"percent"]) {
         return [NSString stringWithFormat:@"%.0f%%", value];
+    }
+    if ([unit isEqualToString:@"megabytes"]) {
+        // sizes the way iOS shows them: 1 GB is 1000 MB
+        return value >= 1000.0
+            ? [NSString stringWithFormat:@"%@ GB", YTKACETrimmedNumber(value / 1000.0)]
+            : [NSString stringWithFormat:@"%.0f MB", value];
     }
     if ([unit isEqualToString:@"speed"]) {
         return [YTKACETrimmedNumber(value) stringByAppendingString:@"x"];
@@ -993,8 +1010,7 @@ willDisplayHeaderView:(UIView *)view
         cell.accessoryView = stepper;
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else if ([type isEqualToString:@"slider"] && [item[@"stacked"] boolValue]) {
-        double stored = [YTKACEPreferenceObject(item[@"key"]) doubleValue];
-        double value = stored > 0.0 ? stored : [item[@"fallback"] doubleValue];
+        double value = YTKACESliderStoredValue(item);
 
         UILabel *caption = [UILabel new];
         caption.text = item[@"title"];
@@ -1056,8 +1072,7 @@ willDisplayHeaderView:(UIView *)view
         cell.accessoryView = nil;
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     } else if ([type isEqualToString:@"slider"]) {
-        double stored = [YTKACEPreferenceObject(item[@"key"]) doubleValue];
-        double value = stored > 0.0 ? stored : [item[@"fallback"] doubleValue];
+        double value = YTKACESliderStoredValue(item);
         UIView *accessory = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, 158.0, 46.0)];
         UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0.0, 0.0, 158.0, 30.0)];
         slider.minimumTrackTintColor = YTKACEAccentColor();
@@ -2021,11 +2036,62 @@ static NSDictionary *YTKACEPlayerDefinition(void) {
                               @"YTKACE.Preference.Progress.HighlightColor", @"#8E8EFF"),
             YTKACEColorDetail(@"Scrubber color", @"Not used with the Default style.",
                               @"YTKACE.Preference.Progress.ScrubberColor", @"#FF0000")
+        ],
+        @[
+            YTKACEToggleDetail(@"Translation Button",
+                               @"Add a button that voices the video in your language with Yandex's translator. Tap to turn on or off, hold for options.",
+                               @"YTKACE.Preference.VOT.Button"),
+            YTKACEToggleDetail(@"Translate Every Video",
+                               @"Start the translation on its own when a video opens.",
+                               @"YTKACE.Preference.VOT.Auto"),
+            YTKACEPickerDetail(@"Translation Language",
+                               @"The language of the voice.",
+                               @"YTKACE.Preference.VOT.Language",
+                               @[@"Russian", @"English", @"Kazakh"], @[@"ru", @"en", @"kk"], 0),
+            YTKACEToggleDetail(@"Live Voices",
+                               @"Natural voices from Yandex. They need a Yandex account and work for Russian only.",
+                               @"YTKACE.Preference.VOT.Live"),
+            YTKACEInfo(@"Yandex Account", ^NSString *{
+                if (!YTKACEVOTAuth.isSignedIn) return YTKACELocalized(@"Not signed in");
+                return YTKACEVOTAuth.username ?: YTKACELocalized(@"Signed in");
+            }),
+            YTKACEActionDetail(@"Sign In or Out", @"Sign in to Yandex in a built-in window, or sign out.",
+                               ^(UIViewController *controller) {
+                if (YTKACEVOTAuth.isSignedIn) {
+                    [YTKACEVOTAuth signOut];
+                    YTKACEShowNotice(YTKACELocalized(@"Signed out of Yandex"));
+                    return;
+                }
+                [YTKACEVOTAuth presentSignInFrom:controller completion:^(NSString *error) {
+                    YTKACEShowNotice(error ?: YTKACELocalized(@"Signed in to Yandex"));
+                }];
+            }),
+            YTKACEPercentSlider(@"Original Volume", @"YTKACE.Preference.VOT.OriginalVolume", 0.0, 100.0, 1.0, 15.0),
+            YTKACEPercentSlider(@"Translation Volume", @"YTKACE.Preference.VOT.TranslationVolume", 0.0, 100.0, 1.0, 100.0),
+            YTKACEToggleDetail(@"Cache Translations",
+                               @"Keep finished translations on the phone, so a video you watch again is voiced at once.",
+                               @"YTKACE.Preference.VOT.Cache"),
+            YTKACEStackedSlider(@"Translation Cache Limit", @"YTKACE.Preference.VOT.CacheLimit",
+                                100.0, 10000.0, 100.0, 1000.0, @"megabytes"),
+            YTKACEInfo(@"Translation Cache Used", ^NSString *{
+                return [YTKACEVOTCache formattedSize:YTKACEVOTCache.totalBytes];
+            }),
+            YTKACEActionDetail(@"Clear Translation Cache", @"Delete all saved translations.",
+                               ^(__unused UIViewController *controller) {
+                [YTKACEVOTCache clear];
+                YTKACEShowNotice(YTKACELocalized(@"Translation cache cleared"));
+            }),
+            YTKACEInput(@"Yandex Client Version",
+                        @"Only change this if translation stops working. Leave empty for the built-in value.",
+                        @"YTKACE.Preference.VOT.ComponentVersion", @"26.11.1.1124"),
+            YTKACEInput(@"Yandex Signing Key",
+                        @"Only change this if translation stops working. Leave empty for the built-in value.",
+                        @"YTKACE.Preference.VOT.HMAC", @"")
         ]
     ], @[YTKACELocalized(@"BUTTONS"), YTKACELocalized(@"SPEED"), YTKACELocalized(@"PLAYBACK"),
          YTKACELocalized(@"CONTROLS"), YTKACELocalized(@"PREVIOUS & NEXT"),
          YTKACELocalized(@"HIDE FROM PLAYER"), YTKACELocalized(@"FULLSCREEN BAR"),
-         YTKACELocalized(@"PROGRESS BAR")]);
+         YTKACELocalized(@"PROGRESS BAR"), YTKACELocalized(@"VOICE-OVER TRANSLATION")]);
 }
 
 static NSDictionary *YTKACEQualityDefinition(void) {

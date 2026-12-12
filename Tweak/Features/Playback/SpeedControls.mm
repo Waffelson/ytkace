@@ -446,7 +446,9 @@ static void YTKACESetSpeedTitle(UIButton *button, NSString *title) {
 
 - (void)valueTapped:(UIButton *)sender {
     if (!YTKACESpeedMenuStyle() || ![self openSpeedMenuFrom:sender]) {
-        [self reset];
+        // the number flips between normal and double speed: at 1x it goes to 2x,
+        // at any other speed it goes back to 1x
+        [self setRate:fabs(self.currentRate - 1.0) < 0.01 ? 2.0 : 1.0];
     }
 }
 
