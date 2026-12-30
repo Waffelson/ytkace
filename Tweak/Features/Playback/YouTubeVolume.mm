@@ -15,8 +15,10 @@ static const NSInteger YTKACEYouTubeVolumeAction = 5;
 
 static double YTKACEYouTubeVolumeLevel = 1.0;
 static BOOL YTKACEYouTubeVolumeOn;
+static double YTKACEYouTubeVolumeDuck = 1.0;
 static NSHashTable *YTKACEYouTubeVolumeTargets;
 static const void *YTKACEYouTubeVolumeBaseKey = &YTKACEYouTubeVolumeBaseKey;
+static const void *YTKACEYouTubeVolumeIgnoredKey = &YTKACEYouTubeVolumeIgnoredKey;
 
 static IMP OriginalRendererSetVolume;
 static IMP OriginalPlayerSetVolume;
@@ -41,7 +43,7 @@ static BOOL YTKACEYouTubeVolumeGestureOn(void) {
 
 // The multiplier actually used on the player: 100% while the gesture is off.
 static double YTKACEYouTubeVolumeEffective(void) {
-    return YTKACEYouTubeVolumeOn ? YTKACEYouTubeVolumeLevel : 1.0;
+    return (YTKACEYouTubeVolumeOn ? YTKACEYouTubeVolumeLevel : 1.0) * YTKACEYouTubeVolumeDuck;
 }
 
 static IMP YTKACEYouTubeVolumeOriginal(id target) {
@@ -60,8 +62,23 @@ static void YTKACEYouTubeVolumeApply(id target) {
     ((void (*)(id, SEL, float))original)(target, @selector(setVolume:), volume);
 }
 
+static BOOL YTKACEYouTubeVolumeIgnored(id target) {
+    return objc_getAssociatedObject(target, YTKACEYouTubeVolumeIgnoredKey) != nil;
+}
+
+void YTKACEYouTubeVolumeIgnore(id player) {
+    if (player == nil) return;
+    objc_setAssociatedObject(player, YTKACEYouTubeVolumeIgnoredKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @synchronized (YTKACEYouTubeVolumeTargets) {
+        [YTKACEYouTubeVolumeTargets removeObject:player];
+    }
+    // it may already have been scaled when it was made
+    IMP original = YTKACEYouTubeVolumeOriginal(player);
+    if (original != NULL) ((void (*)(id, SEL, float))original)(player, @selector(setVolume:), 1.0f);
+}
+
 static void YTKACEYouTubeVolumeTrack(id target) {
-    if (target == nil) return;
+    if (target == nil || YTKACEYouTubeVolumeIgnored(target)) return;
     @synchronized (YTKACEYouTubeVolumeTargets) {
         if ([YTKACEYouTubeVolumeTargets containsObject:target]) return;
         [YTKACEYouTubeVolumeTargets addObject:target];
@@ -91,6 +108,13 @@ void YTKACESetYouTubeVolume(double level) {
     YTKACEYouTubeVolumeApplyAll();
 }
 
+void YTKACEYouTubeVolumeSetDuck(double factor) {
+    factor = MIN(1.0, MAX(0.0, factor));
+    if (fabs(factor - YTKACEYouTubeVolumeDuck) < 0.001) return;
+    YTKACEYouTubeVolumeDuck = factor;
+    YTKACEYouTubeVolumeApplyAll();
+}
+
 static void YTKACEYouTubeVolumeRefresh(BOOL apply) {
     BOOL on = YTKACEYouTubeVolumeGestureOn();
     double level = MIN(YTKACEYouTubeVolumeMax(), YTKACEYouTubeVolumeLevel);
@@ -107,6 +131,10 @@ static void YTKACERendererSetVolume(id self, SEL _cmd, float volume) {
 }
 
 static void YTKACEPlayerSetVolume(id self, SEL _cmd, float volume) {
+    if (YTKACEYouTubeVolumeIgnored(self)) {
+        ((void (*)(id, SEL, float))OriginalPlayerSetVolume)(self, _cmd, volume);
+        return;
+    }
     objc_setAssociatedObject(self, YTKACEYouTubeVolumeBaseKey, @(volume), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     YTKACEYouTubeVolumeTrack(self);
     ((void (*)(id, SEL, float))OriginalPlayerSetVolume)(self, _cmd, (float)(volume * YTKACEYouTubeVolumeEffective()));
